@@ -43,6 +43,27 @@ class T(unittest.TestCase):
         a, b = split(self.rows); c, d = split(self.rows)
         self.assertEqual((a, b), (c, d)); self.assertEqual(len(a) + len(b), len(self.rows))
 
+    def test_test_values_do_not_affect_training(self):
+        records = load(RAW)
+        first, _ = prepare_split(records)
+        held = split(normalize(records))[1]
+        for row in records:
+            if normalize([row])[0] in held:
+                row["income"] = "99999999"
+        second, test = prepare_split(records)
+        self.assertEqual(first, second)
+        self.assertTrue(all(r["income"] <= max(t["income"] for t in first) for r in test))
+
+    def test_fit_is_reused_without_mutation(self):
+        rules = fit_cleaner([{"age":"20", "income":"100"}, {"age":"30", "income":"200"}])
+        row = {"age":"", "income":"999", "churned":"0"}
+        self.assertEqual(transform([row], rules)[0], {"age":25, "income":100, "churned":0})
+        self.assertEqual(row["age"], "")
+
+    def test_too_few_distinct_records(self):
+        with self.assertRaises(ValueError):
+            prepare_split([load(RAW)[0]] * 2)
+
     def test_experiment_keys(self):
         e = experiment()
         self.assertIn("note", e); self.assertTrue(0 <= e["centroid"] <= 1)

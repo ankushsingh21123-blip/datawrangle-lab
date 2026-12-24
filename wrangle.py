@@ -25,8 +25,9 @@ def load(text):
     return list(csv.DictReader(io.StringIO(text)))
 
 
-def clean(rows):
-    """Trim/normalise text, drop exact duplicates, fill missing numbers with the median, cap outliers."""
+def normalize(rows):
+    """Apply only row-local transformations before splitting."""
+
     seen, out = set(), []
     for r in rows:
         r = {k: (v or "").strip() for k, v in r.items()}
@@ -36,16 +37,45 @@ def clean(rows):
             continue
         seen.add(key)
         out.append(r)
-    for col in ("age", "income"):
-        vals = [float(r[col]) for r in out if r[col] != ""]
-        med = statistics.median(vals)
-        cap = sorted(vals)[int(0.9 * (len(vals) - 1))] if col == "income" else max(vals)
-        for r in out:
-            v = float(r[col]) if r[col] != "" else med
-            r[col] = min(v, cap)
-    for r in out:
-        r["churned"] = int(r["churned"])
     return out
+
+
+def fit_cleaner(rows):
+    rules = {}
+    for col in ("age", "income"):
+        values = sorted(float(r[col]) for r in rows if r[col] != "")
+        if not values:
+            raise ValueError(f"No observed {col} in the fitting rows")
+        cap = values[int(0.9 * (len(values) - 1))] if col == "income" else None
+        rules[col] = (statistics.median(values), cap)
+    return rules
+
+
+def transform(rows, rules):
+    output = []
+    for original in rows:
+        row = original.copy()
+        for col, (median, cap) in rules.items():
+            value = float(row[col]) if row[col] != "" else median
+            row[col] = min(value, cap) if cap is not None else value
+        row["churned"] = int(row["churned"])
+        output.append(row)
+    return output
+
+
+def clean(rows):
+    """Describe the entire dataset separately from fitting the classifiers."""
+    unique = normalize(rows)
+    return transform(unique, fit_cleaner(unique))
+
+
+def prepare_split(rows, seed=7):
+    unique = normalize(rows)
+    if len(unique) < 2:
+        raise ValueError("At least two distinct records are required")
+    train, test = split(unique, seed=seed)
+    rules = fit_cleaner(train)
+    return transform(train, rules), transform(test, rules)
 
 
 def profile(rows):
@@ -92,10 +122,12 @@ def split(rows, seed=7, test_frac=0.34):
 
 
 def experiment(text=RAW):
-    rows = clean(load(text))
-    train, test = split(rows)
+    records = load(text)
+    train, test = prepare_split(records)
     res = {
-        "profile": profile(rows),
+        "profile": profile(clean(records)),
+        "train_rows": len(train),
+        "preprocessing": "Median fills and the income cap use only training rows for scoring.",
         "majority": round(accuracy(majority_baseline(train), test), 3),
         "centroid": round(accuracy(nearest_centroid(train), test), 3),
         "test_rows": len(test),

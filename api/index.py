@@ -6,7 +6,27 @@ import wrangle
 PAGE = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>datawrangle-lab</title>
 <style>body{font:16px/1.5 system-ui;max-width:720px;margin:30px auto;padding:0 16px}pre{background:#f1f1f1;padding:10px;overflow:auto}</style>
 <h1>datawrangle-lab</h1><p>Cleans a tiny <b>synthetic</b> dataset, profiles it, and compares a majority baseline with a nearest-centroid classifier. The sample is far too small to prove either is better.</p>
-<pre id=o>loading...</pre><script>fetch('/api/experiment').then(r=>r.json()).then(d=>{document.getElementById('o').textContent=JSON.stringify(d,null,2)})</script>"""
+<p id="status" role="status"></p><button id="retry" hidden>Retry experiment</button>
+<pre id="o"></pre><script>
+const retry = document.getElementById('retry');
+const message = document.getElementById('status');
+async function run() {
+  retry.hidden = true;
+  message.textContent = 'Loading results…';
+  try {
+    const response = await fetch('/api/experiment');
+    if (!response.ok) throw Error();
+    const data = await response.json();
+    message.textContent = data.train_rows + ' training rows and ' + data.test_rows + ' test rows. ' + data.preprocessing;
+    document.getElementById('o').textContent = JSON.stringify(data, null, 2);
+  } catch {
+    message.textContent = 'The experiment could not load.';
+    retry.hidden = false;
+  }
+}
+retry.onclick = run;
+run();
+</script>"""
 
 
 class handler(BaseHTTPRequestHandler):
